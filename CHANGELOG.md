@@ -9,7 +9,7 @@ und das Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
-- Die ACL-Rolle `Monitorio` bekommt beim Plugin-Update die Leserechte für die Monitorio-Prüfung „Preisuntergrenze" (aktive, kaufbare Artikel zur Preisgrenze oder darunter): `product_price:read` (Staffelpreise), `rule:read` und `rule_condition:read` (Regeln samt Bedingungen) sowie `product_visibility:read` (Produktsichtbarkeiten). Ohne diese Rechte lehnt die Admin-API die Abfragen der Prüfung ab. Im Admin zusätzlich vergebene Rechte bleiben erhalten.
+- Die ACL-Rolle `Monitorio` bekommt beim Plugin-Update die Leserechte für die Monitorio-Prüfung „Preisuntergrenze" (aktive, kaufbare Artikel zur Preisgrenze oder darunter): `product_price:read` für erweiterte Preise (auch Regelpreise), `rule:read` und `rule_condition:read` (Regeln samt Bedingungen) sowie `product_visibility:read` (Produktsichtbarkeiten). Ohne diese Rechte lehnt die Admin-API die Abfragen der Prüfung ab. Im Admin zusätzlich vergebene Rechte bleiben erhalten.
 
 ## [1.7.1] - 2026-10-29
 
