@@ -48,6 +48,11 @@ final class MonitorioRoleInstaller
         'category:read',
         'language:read',
         'scheduled_task:read',
+        // Preisuntergrenze: Staffelpreise, Regeln, Sichtbarkeiten
+        'product_price:read',
+        'rule:read',
+        'rule_condition:read',
+        'product_visibility:read',
         // Erweiterungen: Security-Plugin-Erkennung, Dashboard-Zaehler
         'plugin:read',
         'app:read',

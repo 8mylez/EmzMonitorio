@@ -5,6 +5,12 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 und das Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.7.2] - 2026-11-04
+
+### Hinzugefügt
+
+- Die ACL-Rolle `Monitorio` bekommt beim Plugin-Update die Leserechte für die Monitorio-Prüfung „Preisuntergrenze" (aktive, kaufbare Artikel zur Preisgrenze oder darunter): `product_price:read` für erweiterte Preise (auch Regelpreise), `rule:read` und `rule_condition:read` (Regeln samt Bedingungen) sowie `product_visibility:read` (Produktsichtbarkeiten). Ohne diese Rechte lehnt die Admin-API die Abfragen der Prüfung ab. Im Admin zusätzlich vergebene Rechte bleiben erhalten.
+
 ## [1.7.1] - 2026-10-29
 
 ### Behoben
