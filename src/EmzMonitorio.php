@@ -63,6 +63,7 @@ class EmzMonitorio extends Plugin
         $connection = $this->container->get(Connection::class);
         $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_stock_outbox`');
         $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_stock_state`');
+        $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_price_outbox`');
 
         // Der Watchdog-Marker liegt bewusst ausserhalb von config.xml und wird
         // von Shopwares Config-Cleanup deshalb nicht erfasst.
