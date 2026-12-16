@@ -63,6 +63,8 @@ class EmzMonitorio extends Plugin
         $connection = $this->container->get(Connection::class);
         $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_stock_outbox`');
         $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_stock_state`');
+        $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_price_outbox`');
+        $connection->executeStatement('DROP TABLE IF EXISTS `emz_monitorio_price_coverage`');
 
         // Der Watchdog-Marker liegt bewusst ausserhalb von config.xml und wird
         // von Shopwares Config-Cleanup deshalb nicht erfasst.
@@ -72,16 +74,19 @@ class EmzMonitorio extends Plugin
         );
     }
 
+    /**
+     * Solange das Plugin aus war, hat niemand Preis-Schreibvorgaenge erfasst:
+     * Die Abdeckung des Preis-Pushs beginnt neu. Den neuen Wert legt der
+     * naechste Versand an und kuendigt ihn an.
+     */
     public function activate(ActivateContext $activateContext): void
     {
-        // Activate entities, such as a new payment method
-        // Or create new entities here, because now your plugin is installed and active for sure
+        $this->resetPriceCoverage();
     }
 
     public function deactivate(DeactivateContext $deactivateContext): void
     {
-        // Deactivate entities, such as a new payment method
-        // Or remove previously created entities
+        $this->resetPriceCoverage();
     }
 
     public function update(UpdateContext $updateContext): void
@@ -103,6 +108,17 @@ class EmzMonitorio extends Plugin
 
     public function postUpdate(UpdateContext $updateContext): void
     {
+    }
+
+    private function resetPriceCoverage(): void
+    {
+        /** @var Connection $connection */
+        $connection = $this->container->get(Connection::class);
+
+        // Vor der ersten Migration gibt es nichts zurueckzusetzen.
+        if ($connection->createSchemaManager()->tablesExist(['emz_monitorio_price_coverage'])) {
+            $connection->executeStatement('DELETE FROM `emz_monitorio_price_coverage`');
+        }
     }
 
     private function createRoleInstaller(): MonitorioRoleInstaller

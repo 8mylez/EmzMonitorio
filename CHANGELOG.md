@@ -5,6 +5,20 @@ Alle nennenswerten Änderungen an diesem Plugin werden in dieser Datei dokumenti
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 und das Projekt folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.8.0] - unveröffentlicht
+
+### Hinzugefügt
+
+- Preis-Push für den Monitorio-Preisverlauf: Das Plugin meldet jeden Schreibvorgang an Preisen (Standardpreis mit Streich- und Omnibus-Preis, Einkaufspreise, erweiterte Preise anlegen, ändern und löschen) mit Uhrzeit und Schreiber an `POST {monitorioBaseUrl}/ingest/price/{projectId}`. Schreiber ist die Integration mit ihrem Namen aus Shopware, ein Admin-Benutzer (ohne Namen), das System oder „other“. Preiswerte überträgt der Push nicht, Monitorio liest die gemeldeten Artikel selbst nach. Erfasst werden alle Schreibvorgänge über die DAL in der Live-Version (Admin, Admin API, Sync API, Plugins), nicht aber Direkt-SQL. Der Preisverlauf zeigt damit, wann eine Änderung im Shop ankam, statt nur den Tag der Erkennung.
+- Eigener Schalter `EmzMonitorio.config.pricePushEnabled` (Karte „Preisverlauf“), startet ausgeschaltet. Projekt-ID, Ingest-Token, Monitorio-URL und Transport teilt der Preis-Push mit dem Lagerbestand-Push, es kommt kein neues Geheimnis dazu.
+- Eigene Outbox `emz_monitorio_price_outbox`: sendet streng in Entstehungsreihenfolge, fasst Meldungen zu Batches bis 500 Events zusammen und wiederholt, teilt, verwirft und pausiert wie der Lagerbestand-Push. Eine Pause nach `401`/`403` hält nur den Preis-Push an, der Lagerbestand-Push läuft weiter. Retention 72 h bzw. 100.000 offene Events. Der ScheduledTask `emz_monitorio.price_push_flush` (alle 120 s) leert die Outbox auch ohne neue Schreibvorgänge.
+- `coverageSince` („lückenlos seit“) in jedem Batch, Stand in `emz_monitorio_price_coverage`: Das Plugin setzt den Wert neu, sobald es nicht mehr für jeden Schreibvorgang einstehen kann – bei einer tatsächlichen Änderung von Schalter, Projekt-ID, Token, Monitorio-URL oder Transport, beim Aktivieren und Deaktivieren des Plugins, bei endgültig gescheiterten Meldungen und bei verlorenen Batches (`400`, `413` mit einem Event, Retention). Ein leerer Batch kündigt den neuen Wert sofort an. Monitorio zeigt genaue Uhrzeiten danach wieder ab dem nächsten Abendabgleich.
+- Beide Tabellen werden bei der Deinstallation ohne „Nutzerdaten behalten“ entfernt.
+
+### Geändert
+
+- Hilfetexte von Monitorio-URL, Ingest-Token und dediziertem Transport nennen auch den Preis-Push.
+
 ## [1.7.2] - 2026-11-04
 
 ### Hinzugefügt

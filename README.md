@@ -1,6 +1,6 @@
 # EmzMonitorio
 
-Companion-Plugin für Monitorio. Stellt Read-only-Monitoring-Endpunkte über die Shopware-Admin-API bereit, die Monitorio pro Shop pollt (Shop-Logs, Log-Volumen, Message-Queue-Backlog, freier Speicherplatz), bindet optional den Loader für das JS Error Tracking in die Storefront ein und pusht Bestands-Events an den Monitorio-Stock-Ingest.
+Companion-Plugin für Monitorio. Stellt Read-only-Monitoring-Endpunkte über die Shopware-Admin-API bereit, die Monitorio pro Shop pollt (Shop-Logs, Log-Volumen, Message-Queue-Backlog, freier Speicherplatz), bindet optional den Loader für das JS Error Tracking in die Storefront ein, pusht Bestands-Events an den Monitorio-Stock-Ingest und meldet Preisänderungen an den Monitorio-Preisverlauf.
 
 Mehr Informationen zu Monitorio gibt es auf [www.monitorio.de](https://www.monitorio.de/).
 
@@ -9,12 +9,13 @@ Mehr Informationen zu Monitorio gibt es auf [www.monitorio.de](https://www.monit
 - **Monitoring-Endpunkte (Pull):** Endpunkte in der Admin-API liefern Kennzahlen, die Monitorio pro Shop pollt — Shop-Log-Einträge (`/logs`), Log-Volumen (`/logs/meta`), Message-Queue-Backlog und freier Speicherplatz. Das Plugin pusht keine Logs und hängt keinen Handler in den Monolog-Schreibpfad — der Log-Abruf ist rein lesend und passiert nur beim Poll.
 - **JS Error Tracking:** Optional bindet das Plugin im Storefront-`<head>` den Loader für das von Monitorio gehostete Tracking-Snippet ein.
 - **Lagerbestand-Push:** Pusht Bestands-Events (Bestand vorher/nachher je Produkt) als Batches an den Monitorio-Stock-Ingest — Grundlage für Back-in-Stock-Alarme und Out-of-Stock-Reports. Details unter [Lagerbestand-Push](#lagerbestand-push-stock-monitoring).
+- **Preis-Push:** Meldet jeden Schreibvorgang an Preisen mit Uhrzeit und Schreiber an den Monitorio-Preisverlauf, der damit die genaue Änderungszeit zeigt. Optional, startet ausgeschaltet. Details unter [Preis-Push](#preis-push-preisverlauf).
 
 ## Voraussetzungen
 
 - Shopware 6.5.7.0 oder neuer (der Lagerbestand-Push nutzt den `low_priority`-Transport, den es erst ab 6.5.7 gibt)
 - PHP 8.1 oder neuer
-- Für den Lagerbestand-Push: ein laufender Messenger-Worker, der `async`, `low_priority` und `scheduler_shopware` konsumiert (`bin/console messenger:consume async low_priority scheduler_shopware` bzw. das Betriebs-Setup des Shops — das Shopware-Standard-Setup; der Admin-Worker erfüllt es ab Werk)
+- Für Lagerbestand-Push und Preis-Push: ein laufender Messenger-Worker, der `async`, `low_priority` und `scheduler_shopware` konsumiert (`bin/console messenger:consume async low_priority scheduler_shopware` bzw. das Betriebs-Setup des Shops — das Shopware-Standard-Setup; der Admin-Worker erfüllt es ab Werk)
 
 ## Installation
 
@@ -72,8 +73,9 @@ Die Einstellungen stehen im Admin unter **Erweiterungen > Meine Erweiterungen > 
 | Monitorio-URL (optional) | `EmzMonitorio.config.monitorioBaseUrl` | leer → `https://app.monitorio.de` |
 | JS Error Tracking aktivieren | `EmzMonitorio.config.jsErrorTrackingEnabled` | aus |
 | Shop-Token (öffentlich) | `EmzMonitorio.config.shopToken` | leer |
-| Ingest-Token (geheim) | `EmzMonitorio.config.ingestToken` | leer → Lagerbestand-Push aus |
-| Dedizierten Queue-Transport verwenden | `EmzMonitorio.config.useDedicatedTransport` | aus → Stock-Messages laufen über `low_priority`; Details unter [Optional: dedizierter Queue-Transport](#optional-dedizierter-queue-transport) |
+| Ingest-Token (geheim) | `EmzMonitorio.config.ingestToken` | leer → Lagerbestand-Push und Preis-Push aus |
+| Dedizierten Queue-Transport verwenden | `EmzMonitorio.config.useDedicatedTransport` | aus → Messages von Lagerbestand-Push und Preis-Push laufen über `low_priority`; Details unter [Optional: dedizierter Queue-Transport](#optional-dedizierter-queue-transport) |
+| Preisänderungen sofort melden | `EmzMonitorio.config.pricePushEnabled` | aus → kein Preis-Push; Details unter [Preis-Push](#preis-push-preisverlauf) |
 
 **Projekt-ID** und **Shop-Token** stehen in Monitorio unter „Einrichtung" im Einbau-Code. Beide sind für das JS Error Tracking Pflicht — das Snippet bricht ohne eines von beiden still ab, deshalb liefert das Plugin dann gar nichts aus. Das Shop-Token ist kein Geheimnis, es steht im Quelltext jeder Shopseite; die Zuordnung schützt Monitorio zusätzlich über einen Origin-Check gegen die registrierten Shop-Domains. Das **Ingest-Token** dagegen ist ein Server-Geheimnis für den Lagerbestand-Push — die beiden dürfen nie vertauscht werden, Details im Stock-Abschnitt unten.
 
@@ -205,6 +207,73 @@ autorestart=true
 Alternativ genügt es, `emz_monitorio` an eine bestehende `messenger:consume`-Zeile anzuhängen (dann teilt er sich den Prozess wieder — die Isolation entfällt, nur die Priorisierung bleibt). Läuft kein Worker, stauen sich die Messages: ein Watchdog im Reconciliation-Task warnt dann im Log (jeder Lauf) und per Admin-Notification (einmal je Vorfall, bei anhaltendem Zustand erneut nach 24 h); zusätzlich taucht der wachsende Backlog im `/api/monitorio/message-queue`-Endpunkt auf, den Monitorio ohnehin pollt. Soll ein anderer Broker die Queue tragen, reicht die ENV-Variable `EMZ_MONITORIO_TRANSPORT_DSN` (z. B. `amqp://…`) — der Watchdog kann dann nicht in `messenger_messages` messen und hält sich still.
 
 **Beim Deaktivieren des Schalters:** Noch im Transport liegende Messages holt danach niemand mehr ab (neue Messages laufen wieder über `low_priority`, der Watchdog prüft nur bei aktivem Schalter). Deshalb nach dem Umschalten einmalig leerräumen: `bin/console messenger:consume emz_monitorio --limit=100 --time-limit=60`. Fachlich geht dabei nichts verloren — die Reconciliation meldet offene Bestandsdifferenzen ohnehin erneut —, aber die Zeilen blieben sonst dauerhaft in `messenger_messages` liegen.
+
+## Preis-Push (Preisverlauf)
+
+Der Preisverlauf in Monitorio erkennt Preisänderungen beim Abendabgleich und kennt deshalb nur den Tag. Der Preis-Push liefert die Uhrzeit: Das Plugin meldet jeden Schreibvorgang an Preisen sofort an `POST {monitorioBaseUrl}/ingest/price/{projectId}`, Monitorio liest die gemeldeten Artikel nach und schreibt eine Änderung mit der Uhrzeit des Schreibvorgangs und dem Schreiber in den Verlauf. Die Uhrzeit ist die Ankunft im Shop, nicht die Änderung im ERP.
+
+Der Push überträgt keine Preise. Lesen, Vergleichen, Speichern und die Vererbung auf Varianten bleiben in Monitorio, der Abendabgleich bleibt als Absicherung.
+
+### Voraussetzungen und Einschalten
+
+1. In Monitorio den Preisverlauf für das Projekt einschalten und den ersten Abgleich abwarten. Monitorio muss die Annahme des Preis-Pushs kennen, sonst lehnt es mit `403`/`404` ab und der Preis-Push pausiert.
+2. Projekt-ID, Ingest-Token und gegebenenfalls Monitorio-URL wie beim [Lagerbestand-Push](#einrichtung) hinterlegen. Der Preis-Push nutzt dieselben Werte, es kommt kein neues Geheimnis dazu.
+3. Den Schalter „Preisänderungen sofort melden“ (Karte „Preisverlauf“) einschalten:
+
+   ```bash
+   bin/console system:config:set --json EmzMonitorio.config.pricePushEnabled true
+   ```
+
+4. Sicherstellen, dass der Messenger-Worker `low_priority` und `scheduler_shopware` konsumiert (siehe [Voraussetzungen](#voraussetzungen)).
+
+Genaue Uhrzeiten zeigt Monitorio ab dem ersten Abendabgleich nach dem Einschalten. Davor erscheinen Änderungen wie bisher mit „Erkannt am“.
+
+### Was gemeldet wird
+
+- `product` mit `price` (enthält Streich- und Omnibus-Preis) oder `purchasePrices` im Payload, Anlegen eingeschlossen.
+- Erweiterte Preise (`product_price`) anlegen, ändern und löschen. Gemeldet wird der Artikel des Preises.
+- Gemeldet wird der Artikel, an dem geschrieben wurde. Ändert sich der Preis eines Hauptartikels, ermittelt Monitorio die erbenden Varianten.
+- Erfasst wird jeder Schreibvorgang über die DAL in der Live-Version: Admin, Admin API, Sync API und Plugins. Direkt-SQL läuft am Event-System vorbei und bleibt beim Abendabgleich. Gelöschte Artikel und reine Bestandsänderungen lösen nichts aus.
+- Schreiber (`writerKind`): `integration` mit dem Namen der Integration aus Shopware (`writerLabel`), `admin` ohne Namen des Benutzers, `system` für Schreibvorgänge im Systemkontext, sonst `other`.
+
+Ein Batch sieht so aus:
+
+```json
+{
+  "batchId": "01JF…",
+  "coverageSince": "2026-12-09T09:00:00.000+00:00",
+  "events": [
+    {
+      "eventId": "01JF…",
+      "occurredAt": "2026-12-09T14:03:12.345+00:00",
+      "productId": "0190a…",
+      "writerKind": "integration",
+      "writerLabel": "ERP-Connector"
+    }
+  ]
+}
+```
+
+Zeitpunkte stehen in RFC 3339 mit Millisekunden in UTC.
+
+### Funktionsweise
+
+Ein Subscriber auf `EntityWrittenContainerEvent` nimmt Uhrzeit und Schreiber beim Schreiben und stellt nur eine leichte Message in die Queue, ohne Datenbankabfrage und ohne HTTP. Scheitert das, bleibt der Schreibvorgang des Shops unberührt. Der Handler löst den Namen der Integration auf und legt je Artikel ein Event in die Outbox `emz_monitorio_price_outbox`.
+
+Die Outbox sendet streng in der Reihenfolge, in der die Meldungen entstanden: Ein Batch im Backoff oder in der Pause hält alle neueren zurück. Noch nie gesendete Meldungen fasst sie zu Batches bis 500 Events zusammen. Die Antworten gelten wie beim Lagerbestand-Push: `204` bestätigt (auch Duplikate), `429`/`503`/Netzwerkfehler wiederholen mit `Retry-After` bzw. Backoff und **identischer `batchId`**, `413` teilt den Batch in zwei neue, `400` verwirft und loggt. Bei `401`/`403` pausiert nur der Preis-Push für 60 Minuten mit Admin-Notification, der Lagerbestand-Push läuft weiter. Nicht zustellbare Batches verfallen nach 72 h bzw. ab 100.000 offenen Events. Der ScheduledTask `emz_monitorio.price_push_flush` (alle 120 s, änderbar über `scheduled_task.run_interval`) leert die Outbox auch ohne neue Schreibvorgänge.
+
+### Lückenlos seit (`coverageSince`)
+
+Jeder Batch trägt `coverageSince`: seit wann das Plugin jeden Schreibvorgang an Preisen gemeldet hat. Ein neuer Wert sagt Monitorio, dass davor Meldungen fehlen können. Monitorio zeigt genaue Uhrzeiten dann erst nach dem nächsten Abendabgleich wieder. Das Plugin setzt den Wert neu
+
+- wenn sich Schalter, Projekt-ID, Ingest-Token, Monitorio-URL oder der Transport-Schalter tatsächlich ändern (unveränderte Werte beim Speichern der Konfiguration zählen nicht),
+- beim Aktivieren und Deaktivieren des Plugins,
+- wenn eine Meldung nicht in die Queue kommt oder dort endgültig scheitert,
+- wenn Batches verloren gehen (`400`, `413` mit einem einzelnen Event, Retention).
+
+Der Wert wird beim Senden gelesen, auch ein vorher entstandener Batch trägt also den neuen. Steht nichts zum Senden an, kündigt ein leerer Batch den neuen Wert sofort an. Der Stand liegt in `emz_monitorio_price_coverage`.
+
+Beide Tabellen werden bei der Deinstallation ohne „Nutzerdaten behalten“ entfernt. Einen eigenen Preisstand hält der Shop nicht.
 
 ## Tests
 

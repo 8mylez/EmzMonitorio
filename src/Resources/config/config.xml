@@ -18,8 +18,8 @@
             <name>monitorioBaseUrl</name>
             <label>Monitorio URL (optional)</label>
             <label lang="de-DE">Monitorio-URL (optional)</label>
-            <helpText>The Monitorio instance this shop talks to: the storefront loads the JS snippet from here, the server pushes stock data here. Leave empty for https://app.monitorio.de - set it only for a staging or local instance.</helpText>
-            <helpText lang="de-DE">Die Monitorio-Instanz, mit der dieser Shop spricht: Von hier lädt die Storefront das JS-Snippet, hierhin sendet der Server den Bestands-Push. Leer lassen für https://app.monitorio.de - nur für Staging- oder lokale Instanzen setzen.</helpText>
+            <helpText>The Monitorio instance this shop talks to: the storefront loads the JS snippet from here, the server pushes stock data and price changes here. Leave empty for https://app.monitorio.de - set it only for a staging or local instance.</helpText>
+            <helpText lang="de-DE">Die Monitorio-Instanz, mit der dieser Shop spricht: Von hier lädt die Storefront das JS-Snippet, hierhin sendet der Server Bestands-Push und Preis-Push. Leer lassen für https://app.monitorio.de - nur für Staging- oder lokale Instanzen setzen.</helpText>
         </input-field>
     </card>
 
@@ -53,16 +53,30 @@
             <name>ingestToken</name>
             <label>Ingest token (secret)</label>
             <label lang="de-DE">Ingest-Token (geheim)</label>
-            <helpText>Server secret for the stock push (Authorization: Bearer) - never leaves the server and is NOT the public shop token above. Issued and rotated on the Monitorio stock setup page of the project. The push is active as soon as project ID and ingest token are set; it applies globally, not per sales channel.</helpText>
-            <helpText lang="de-DE">Server-Geheimnis für den Bestands-Push (Authorization: Bearer) - verlässt den Server nie und ist NICHT das öffentliche Shop-Token oben. Wird auf der Monitorio-Setup-Seite des Projekts (Statistiken → Lagerbestand → Einrichtung) ausgestellt und rotiert. Der Push ist aktiv, sobald Projekt-ID und Ingest-Token gesetzt sind; er gilt global, nicht je Sales-Channel.</helpText>
+            <helpText>Server secret for the stock push and the price push (Authorization: Bearer) - never leaves the server and is NOT the public shop token above. Issued and rotated on the Monitorio stock setup page of the project. The stock push is active as soon as project ID and ingest token are set, the price push additionally needs its switch in the card Price history; both apply globally, not per sales channel.</helpText>
+            <helpText lang="de-DE">Server-Geheimnis für Bestands-Push und Preis-Push (Authorization: Bearer) - verlässt den Server nie und ist NICHT das öffentliche Shop-Token oben. Wird auf der Monitorio-Setup-Seite des Projekts (Statistiken → Lagerbestand → Einrichtung) ausgestellt und rotiert. Der Bestands-Push ist aktiv, sobald Projekt-ID und Ingest-Token gesetzt sind, der Preis-Push braucht zusätzlich seinen Schalter in der Karte Preisverlauf; beide gelten global, nicht je Sales-Channel.</helpText>
         </input-field>
 
         <input-field type="bool">
             <name>useDedicatedTransport</name>
             <label>Use dedicated message queue transport</label>
             <label lang="de-DE">Dedizierten Queue-Transport verwenden</label>
-            <helpText>Routes stock push messages to the plugin's own transport "emz_monitorio" instead of Shopware's low_priority transport. REQUIRES an additional worker (bin/console messenger:consume emz_monitorio, e.g. as a supervisor program) - without one, messages pile up unprocessed (a watchdog warns via admin notification). After disabling, drain remaining messages once (messenger:consume emz_monitorio --limit=100) - nothing picks them up anymore. Leave disabled unless Monitorio traffic must be fully isolated from the shop's queue workers.</helpText>
-            <helpText lang="de-DE">Leitet die Stock-Push-Messages in den plugineigenen Transport "emz_monitorio" statt in Shopwares low_priority-Transport. ERFORDERT einen zusätzlichen Worker (bin/console messenger:consume emz_monitorio, z. B. als Supervisor-Programm) - ohne ihn stauen sich die Messages unverarbeitet an (ein Watchdog warnt per Admin-Benachrichtigung). Nach dem Deaktivieren verbliebene Messages einmalig abarbeiten (messenger:consume emz_monitorio --limit=100) - sie werden sonst von niemandem mehr abgeholt. Nur aktivieren, wenn der Monitorio-Verkehr vollständig von den Queue-Workern des Shops isoliert werden soll.</helpText>
+            <helpText>Routes the messages of stock push and price push to the plugin's own transport "emz_monitorio" instead of Shopware's low_priority transport. REQUIRES an additional worker (bin/console messenger:consume emz_monitorio, e.g. as a supervisor program) - without one, messages pile up unprocessed (a watchdog warns via admin notification). After disabling, drain remaining messages once (messenger:consume emz_monitorio --limit=100) - nothing picks them up anymore. Leave disabled unless Monitorio traffic must be fully isolated from the shop's queue workers.</helpText>
+            <helpText lang="de-DE">Leitet die Messages von Bestands-Push und Preis-Push in den plugineigenen Transport "emz_monitorio" statt in Shopwares low_priority-Transport. ERFORDERT einen zusätzlichen Worker (bin/console messenger:consume emz_monitorio, z. B. als Supervisor-Programm) - ohne ihn stauen sich die Messages unverarbeitet an (ein Watchdog warnt per Admin-Benachrichtigung). Nach dem Deaktivieren verbliebene Messages einmalig abarbeiten (messenger:consume emz_monitorio --limit=100) - sie werden sonst von niemandem mehr abgeholt. Nur aktivieren, wenn der Monitorio-Verkehr vollständig von den Queue-Workern des Shops isoliert werden soll.</helpText>
+            <defaultValue>false</defaultValue>
+        </input-field>
+    </card>
+
+    <card>
+        <title>Price history</title>
+        <title lang="de-DE">Preisverlauf</title>
+
+        <input-field type="bool">
+            <name>pricePushEnabled</name>
+            <label>Report price changes immediately</label>
+            <label lang="de-DE">Preisänderungen sofort melden</label>
+            <helpText>Reports every price write (default price with list and regulation price, purchase prices, advanced prices) with time and writer to Monitorio. The price history then shows when a change arrived in the shop instead of only the day it was detected. Monitorio reads the prices itself, the push carries no values. Requires the price history to be enabled for the project in Monitorio and uses project ID, ingest token and Monitorio URL of the stock push. Exact times apply from the next evening sync of the price history on.</helpText>
+            <helpText lang="de-DE">Meldet jeden Schreibvorgang an Preisen (Standardpreis mit Streich- und Omnibus-Preis, Einkaufspreise, erweiterte Preise) mit Uhrzeit und Schreiber an Monitorio. Der Preisverlauf zeigt dann, wann eine Änderung im Shop ankam, statt nur den Tag, an dem sie erkannt wurde. Die Preise liest Monitorio selbst, der Push überträgt keine Werte. Setzt voraus, dass der Preisverlauf im Monitorio-Projekt eingeschaltet ist, und nutzt Projekt-ID, Ingest-Token und Monitorio-URL des Bestands-Pushs. Genaue Uhrzeiten gelten ab dem nächsten Abendabgleich des Preisverlaufs.</helpText>
             <defaultValue>false</defaultValue>
         </input-field>
     </card>
