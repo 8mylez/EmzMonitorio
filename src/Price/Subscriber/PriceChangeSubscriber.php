@@ -3,6 +3,7 @@
 namespace Emz\Monitorio\Price\Subscriber;
 
 use Emz\Monitorio\Price\Message\PriceChangedMessage;
+use Emz\Monitorio\Price\PriceCoverage;
 use Emz\Monitorio\Price\PricePushConfig;
 use Emz\Monitorio\Price\PricePushService;
 use Psr\Log\LoggerInterface;
@@ -42,6 +43,7 @@ final class PriceChangeSubscriber implements EventSubscriberInterface
     public function __construct(
         private readonly MessageBusInterface $messageBus,
         private readonly PricePushConfig $config,
+        private readonly PriceCoverage $coverage,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -80,8 +82,19 @@ final class PriceChangeSubscriber implements EventSubscriberInterface
             );
         } catch (\Throwable $e) {
             // Der Schreibvorgang des Shops ist schon durch und darf an Monitorio
-            // nicht scheitern.
+            // nicht scheitern. Die Meldung ist verloren, also beginnt die
+            // Abdeckung neu.
             $this->logger->error('Monitorio price push: could not queue price change message: ' . $e->getMessage());
+            $this->markGap();
+        }
+    }
+
+    private function markGap(): void
+    {
+        try {
+            $this->coverage->markGap();
+        } catch (\Throwable $e) {
+            $this->logger->error('Monitorio price push: could not restart coverage after a lost message: ' . $e->getMessage());
         }
     }
 

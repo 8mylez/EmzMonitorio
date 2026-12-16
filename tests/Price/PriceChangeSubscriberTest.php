@@ -2,7 +2,9 @@
 
 namespace Emz\Monitorio\Tests\Price;
 
+use Doctrine\DBAL\Connection;
 use Emz\Monitorio\Price\Message\PriceChangedMessage;
+use Emz\Monitorio\Price\PriceCoverage;
 use Emz\Monitorio\Price\Subscriber\PriceChangeSubscriber;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
@@ -174,7 +176,7 @@ final class PriceChangeSubscriberTest extends TestCase
 
         foreach ([['enabled' => null], ['enabled' => 'false'], ['ingestToken' => ''], ['projectId' => 0]] as $arguments) {
             $bus = $this->busSpy();
-            (new PriceChangeSubscriber($bus, $this->priceConfig(...$arguments), new NullLogger()))->onWritten($event);
+            (new PriceChangeSubscriber($bus, $this->priceConfig(...$arguments), $this->coverage(), new NullLogger()))->onWritten($event);
 
             self::assertSame([], $bus->messages, json_encode($arguments, \JSON_THROW_ON_ERROR));
         }
@@ -227,7 +229,12 @@ final class PriceChangeSubscriberTest extends TestCase
             }
         };
 
-        (new PriceChangeSubscriber($bus, $this->priceConfig(), $logger))->onWritten($this->container([
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(self::once())
+            ->method('executeStatement')
+            ->with(self::stringContains('INSERT INTO emz_monitorio_price_coverage'));
+
+        (new PriceChangeSubscriber($bus, $this->priceConfig(), new PriceCoverage($connection), $logger))->onWritten($this->container([
             $this->written('product', [$this->writeResult(self::PRODUCT_A, ['price' => []])]),
         ]));
 
@@ -242,7 +249,7 @@ final class PriceChangeSubscriberTest extends TestCase
         self::assertNotContains(AsyncMessageInterface::class, $implemented);
 
         $bus = $this->busSpy();
-        (new PriceChangeSubscriber($bus, $this->priceConfig(useDedicatedTransport: true), new NullLogger()))
+        (new PriceChangeSubscriber($bus, $this->priceConfig(useDedicatedTransport: true), $this->coverage(), new NullLogger()))
             ->onWritten($this->container([$this->written('product', [$this->writeResult(self::PRODUCT_A, ['price' => []])])]));
 
         self::assertInstanceOf(TransportNamesStamp::class, $bus->stampLists[0][0]);
@@ -251,7 +258,18 @@ final class PriceChangeSubscriberTest extends TestCase
 
     private function subscriber(MessageBusInterface $bus): PriceChangeSubscriber
     {
-        return new PriceChangeSubscriber($bus, $this->priceConfig(), new NullLogger());
+        return new PriceChangeSubscriber($bus, $this->priceConfig(), $this->coverage(), new NullLogger());
+    }
+
+    /**
+     * Abdeckung ohne Datenbank: Im Erfolgsfall fragt der Subscriber keine ab.
+     */
+    private function coverage(): PriceCoverage
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(self::never())->method(self::anything());
+
+        return new PriceCoverage($connection);
     }
 
     /**

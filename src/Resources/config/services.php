@@ -10,12 +10,14 @@ use Emz\Monitorio\Log\LogVolumeReader;
 use Emz\Monitorio\Price\Message\PriceChangedHandler;
 use Emz\Monitorio\Price\Message\PricePushFlushHandler;
 use Emz\Monitorio\Price\MonitorioPriceClient;
+use Emz\Monitorio\Price\PriceCoverage;
 use Emz\Monitorio\Price\PriceOutbox;
 use Emz\Monitorio\Price\PricePushConfig;
 use Emz\Monitorio\Price\PricePushService;
 use Emz\Monitorio\Price\ScheduledTask\PricePushFlushTask;
 use Emz\Monitorio\Price\ScheduledTask\PricePushFlushTaskHandler;
 use Emz\Monitorio\Price\Subscriber\PriceChangeSubscriber;
+use Emz\Monitorio\Price\Subscriber\PriceCoverageSubscriber;
 use Emz\Monitorio\Stock\Command\StockBaselineCommand;
 use Emz\Monitorio\Stock\DedicatedTransportWatchdog;
 use Emz\Monitorio\Stock\Message\StockChangedHandler;
@@ -175,6 +177,9 @@ return static function (ContainerConfigurator $containerConfigurator): void {
     $services->set(PriceOutbox::class)
         ->args([service(Connection::class)]);
 
+    $services->set(PriceCoverage::class)
+        ->args([service(Connection::class)]);
+
     $services->set(MonitorioPriceClient::class)
         ->args([
             service('http_client'),
@@ -185,6 +190,7 @@ return static function (ContainerConfigurator $containerConfigurator): void {
         ->args([
             service(PricePushConfig::class),
             service(PriceOutbox::class),
+            service(PriceCoverage::class),
             service(MonitorioPriceClient::class),
             service(Connection::class),
             service('monolog.logger'),
@@ -205,6 +211,17 @@ return static function (ContainerConfigurator $containerConfigurator): void {
 
     $services->set(PriceChangeSubscriber::class)
         ->args([
+            service('messenger.default_bus'),
+            service(PricePushConfig::class),
+            service(PriceCoverage::class),
+            service('monolog.logger'),
+        ])
+        ->tag('kernel.event_subscriber');
+
+    $services->set(PriceCoverageSubscriber::class)
+        ->args([
+            service(PriceCoverage::class),
+            service(Connection::class),
             service('messenger.default_bus'),
             service(PricePushConfig::class),
             service('monolog.logger'),

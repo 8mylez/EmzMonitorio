@@ -5,6 +5,7 @@ namespace Emz\Monitorio\Tests\Price;
 use Emz\Monitorio\Price\Message\PriceChangedHandler;
 use Emz\Monitorio\Price\Message\PriceChangedMessage;
 use Emz\Monitorio\Price\MonitorioPriceClient;
+use Emz\Monitorio\Price\PriceCoverage;
 use Emz\Monitorio\Price\PriceOutbox;
 use Emz\Monitorio\Price\PricePushConfig;
 use Emz\Monitorio\Price\PricePushService;
@@ -72,6 +73,7 @@ final class PriceChangedHandlerTest extends PriceDbTestCase
         $service = new PricePushService(
             $config,
             new PriceOutbox($connection),
+            new PriceCoverage($connection),
             new MonitorioPriceClient($httpClient, $config),
             $connection,
             new NullLogger()

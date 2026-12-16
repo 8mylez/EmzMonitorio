@@ -3,6 +3,7 @@
 namespace Emz\Monitorio\Tests\Price;
 
 use Emz\Monitorio\Price\MonitorioPriceClient;
+use Emz\Monitorio\Price\PriceCoverage;
 use Emz\Monitorio\Price\PriceOutbox;
 use Emz\Monitorio\Price\PricePushConfig;
 use Emz\Monitorio\Price\PricePushService;
@@ -33,7 +34,7 @@ final class PricePushServiceTest extends PriceDbTestCase
         self::assertSame(['Authorization: Bearer token'], $sent[0]['authorization']);
 
         $body = json_decode($sent[0]['body'], true);
-        self::assertSame(['batchId', 'events'], array_keys($body));
+        self::assertSame(['batchId', 'coverageSince', 'events'], array_keys($body));
         self::assertSame(26, \strlen($body['batchId']));
         self::assertSame([self::productId(1), self::productId(2)], array_column($body['events'], 'productId'));
         self::assertSame(['eventId', 'occurredAt', 'productId', 'writerKind', 'writerLabel'], array_keys($body['events'][0]));
@@ -220,6 +221,115 @@ final class PricePushServiceTest extends PriceDbTestCase
         self::assertStringContainsString('discarded 1 undeliverable outbox batches with 2 events', $logger->records[0]['message']);
     }
 
+    public function testFirstSendAnnouncesCoverageWithAnEmptyBatch(): void
+    {
+        $sent = [];
+        $service = $this->service([], $sent);
+
+        self::assertTrue($service->flushOutbox());
+        $service->flushOutbox();
+
+        self::assertCount(1, $sent, 'Die Ankuendigung geht einmal raus.');
+        $body = json_decode($sent[0]['body'], true);
+        self::assertSame([], $body['events']);
+        self::assertSame(PriceCoverage::toRfc3339((string) self::fetchCoverage()['coverage_since']), $body['coverageSince']);
+        self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\+00:00$/', $body['coverageSince']);
+    }
+
+    public function testNewCoverageIsAnnouncedImmediately(): void
+    {
+        $sent = [];
+        $service = $this->service([], $sent);
+        $service->flushOutbox();
+
+        $this->coverage()->markGap(new \DateTimeImmutable('+1 minute'));
+        $service->flushOutbox();
+
+        self::assertCount(2, $sent);
+        self::assertNotSame(
+            json_decode($sent[0]['body'], true)['coverageSince'],
+            json_decode($sent[1]['body'], true)['coverageSince']
+        );
+        self::assertSame([], json_decode($sent[1]['body'], true)['events']);
+    }
+
+    public function testPendingBatchCarriesTheNewValueInsteadOfAnAnnouncement(): void
+    {
+        $sent = [];
+        $service = $this->service([new MockResponse('', ['http_code' => 503])], $sent);
+        $service->enqueueChanges([self::productId(1)], self::OCCURRED_AT, 'system', null);
+        $service->flushOutbox();
+
+        $this->coverage()->markGap(new \DateTimeImmutable('+1 minute'));
+        self::makePriceOutboxDue();
+        $service->flushOutbox();
+
+        self::assertCount(2, $sent, 'Keine leere Ankuendigung, der wiederholte Batch traegt den Wert.');
+        $first = json_decode($sent[0]['body'], true);
+        $retry = json_decode($sent[1]['body'], true);
+        self::assertSame($first['batchId'], $retry['batchId']);
+        self::assertSame($first['events'], $retry['events']);
+        self::assertGreaterThan($first['coverageSince'], $retry['coverageSince'], 'coverageSince wird beim Senden gelesen.');
+    }
+
+    /**
+     * @return iterable<string, array{list<MockResponse>, int}>
+     */
+    public static function lostBatches(): iterable
+    {
+        yield '400' => [[new MockResponse('', ['http_code' => 400])], 1];
+        yield '413 mit einem Event' => [[new MockResponse('', ['http_code' => 413])], 1];
+    }
+
+    /**
+     * @dataProvider lostBatches
+     *
+     * @param list<MockResponse> $responses
+     */
+    public function testLostEventsRestartCoverage(array $responses, int $products): void
+    {
+        $sent = [];
+        $service = $this->service($responses, $sent);
+        $service->enqueueChanges(array_map(self::productId(...), range(1, $products)), self::OCCURRED_AT, 'system', null);
+
+        $service->flushOutbox();
+
+        self::assertCount(2, $sent, 'Nach dem Verlust kuendigt ein leerer Batch den neuen Wert an.');
+        $lost = json_decode($sent[0]['body'], true);
+        $announcement = json_decode($sent[1]['body'], true);
+        self::assertSame([], $announcement['events']);
+        self::assertGreaterThan($lost['coverageSince'], $announcement['coverageSince']);
+    }
+
+    public function testRejectedAnnouncementIsNotRepeated(): void
+    {
+        $sent = [];
+        $service = $this->service([new MockResponse('', ['http_code' => 400])], $sent);
+
+        $service->flushOutbox();
+        $coverage = self::fetchCoverage();
+        $service->flushOutbox();
+
+        self::assertCount(1, $sent);
+        self::assertSame($coverage, self::fetchCoverage(), 'Eine abgelehnte leere Ankuendigung ist kein Verlust.');
+        self::assertSame([], self::fetchPriceOutboxRows());
+    }
+
+    public function testRetentionRestartsCoverage(): void
+    {
+        $sent = [];
+        $service = $this->service([], $sent);
+        $service->flushOutbox();
+        $before = self::fetchCoverage();
+        $this->outbox()->insert(self::events(2), new \DateTimeImmutable('-4 days'));
+
+        $service->runMaintenance();
+
+        self::assertNotSame($before['coverage_since'] ?? null, self::fetchCoverage()['coverage_since'] ?? null);
+        self::assertCount(2, $sent);
+        self::assertSame([], json_decode($sent[1]['body'], true)['events']);
+    }
+
     /**
      * @param list<MockResponse> $responses
      * @param list<array{url: string, body: string, authorization: list<string>}> $sent
@@ -248,11 +358,20 @@ final class PricePushServiceTest extends PriceDbTestCase
         return new PricePushService(
             $config,
             new PriceOutbox($connection),
+            new PriceCoverage($connection),
             new MonitorioPriceClient($httpClient, $config),
             $connection,
             $logger ?? new NullLogger(),
             $notifications
         );
+    }
+
+    private function coverage(): PriceCoverage
+    {
+        $connection = self::connection();
+        \assert($connection !== null);
+
+        return new PriceCoverage($connection);
     }
 
     private function outbox(): PriceOutbox

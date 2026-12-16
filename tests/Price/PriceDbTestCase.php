@@ -3,13 +3,14 @@
 namespace Emz\Monitorio\Tests\Price;
 
 use Emz\Monitorio\Migration\Migration1797433695PricePushOutbox;
+use Emz\Monitorio\Migration\Migration1797434879PricePushCoverage;
 use Emz\Monitorio\Tests\Stock\StockDbTestCase;
 use Shopware\Core\Framework\Uuid\Uuid;
 
 /**
  * Basis fuer DB-nahe Preis-Tests. Nutzt die Test-Datenbank der Stock-Tests
- * und ergaenzt die Preis-Tabellen ueber die echte Migration sowie ein
- * Minimal-Schema von `integration`.
+ * und ergaenzt die Preis-Tabellen ueber die echten Migrationen sowie
+ * Minimal-Schemata von `integration` und `system_config`.
  */
 abstract class PriceDbTestCase extends StockDbTestCase
 {
@@ -27,9 +28,19 @@ abstract class PriceDbTestCase extends StockDbTestCase
                 PRIMARY KEY (`id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         SQL);
+        $connection->executeStatement(<<<'SQL'
+            CREATE TABLE IF NOT EXISTS `system_config` (
+                `id` BINARY(16) NOT NULL,
+                `configuration_key` VARCHAR(255) NOT NULL,
+                `configuration_value` JSON NOT NULL,
+                `sales_channel_id` BINARY(16) NULL,
+                PRIMARY KEY (`id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        SQL);
         (new Migration1797433695PricePushOutbox())->update($connection);
+        (new Migration1797434879PricePushCoverage())->update($connection);
 
-        foreach (['integration', 'emz_monitorio_price_outbox'] as $table) {
+        foreach (['integration', 'system_config', 'emz_monitorio_price_outbox', 'emz_monitorio_price_coverage'] as $table) {
             $connection->executeStatement('DELETE FROM ' . $table);
         }
     }
@@ -43,6 +54,36 @@ abstract class PriceDbTestCase extends StockDbTestCase
             'INSERT INTO integration (id, label) VALUES (:id, :label)',
             ['id' => Uuid::fromHexToBytes($idHex), 'label' => $label]
         );
+    }
+
+    protected static function insertSystemConfig(string $key, mixed $value, ?string $salesChannelId = null): void
+    {
+        $connection = self::connection();
+        \assert($connection !== null);
+
+        $connection->executeStatement(
+            'INSERT INTO system_config (id, configuration_key, configuration_value, sales_channel_id)
+             VALUES (:id, :key, :value, :salesChannelId)',
+            [
+                'id' => Uuid::randomBytes(),
+                'key' => $key,
+                'value' => json_encode(['_value' => $value], \JSON_THROW_ON_ERROR),
+                'salesChannelId' => $salesChannelId !== null ? Uuid::fromHexToBytes($salesChannelId) : null,
+            ]
+        );
+    }
+
+    /**
+     * @return array{coverage_since: string, announced_since: string|null}|null
+     */
+    protected static function fetchCoverage(): ?array
+    {
+        $connection = self::connection();
+        \assert($connection !== null);
+
+        $row = $connection->fetchAssociative('SELECT coverage_since, announced_since FROM emz_monitorio_price_coverage');
+
+        return $row === false ? null : $row;
     }
 
     /**

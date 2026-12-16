@@ -66,6 +66,14 @@ final class PriceOutbox
     }
 
     /**
+     * Leerer Batch, der Monitorio einen neuen coverageSince-Wert ankuendigt.
+     */
+    public function insertAnnouncement(?\DateTimeImmutable $now = null): void
+    {
+        $this->insertRow([], null, '', null, $now);
+    }
+
+    /**
      * Beansprucht den aeltesten Batch, wenn er faellig ist. Ist er es nicht,
      * liefert die Methode null - neuere Batches warten.
      *
