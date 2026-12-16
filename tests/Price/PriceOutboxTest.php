@@ -203,6 +203,18 @@ final class PriceOutboxTest extends PriceDbTestCase
         self::assertSame(4, (int) $rows[0]['event_count']);
     }
 
+    public function testTimesAreStoredInUtc(): void
+    {
+        $outbox = $this->outbox();
+        $outbox->insert(self::events(1), new \DateTimeImmutable('2026-12-16 10:15:00.500', new \DateTimeZone('Europe/Berlin')));
+
+        self::assertSame('2026-12-16 09:15:00.500', self::fetchPriceOutboxRows()[0]['created_at']);
+
+        $batch = $outbox->claimNext(new \DateTimeImmutable('2026-12-16 10:20:00.000', new \DateTimeZone('Europe/Berlin')));
+        self::assertNotNull($batch);
+        self::assertSame('2026-12-16 09:22:00.000', self::fetchPriceOutboxRows()[0]['next_retry_at'], 'Lease von 120 s in UTC');
+    }
+
     private function outbox(): PriceOutbox
     {
         $connection = self::connection();

@@ -108,7 +108,7 @@ final class PricePushServiceTest extends PriceDbTestCase
         $service->enqueueChanges([self::productId(1)], self::OCCURRED_AT, 'system', null);
         $service->flushOutbox();
 
-        $nextRetryAt = new \DateTimeImmutable((string) self::fetchPriceOutboxRows()[0]['next_retry_at']);
+        $nextRetryAt = new \DateTimeImmutable((string) self::fetchPriceOutboxRows()[0]['next_retry_at'], new \DateTimeZone('UTC'));
         self::assertEqualsWithDelta(time() + 120, $nextRetryAt->getTimestamp(), 5);
     }
 
@@ -186,7 +186,7 @@ final class PricePushServiceTest extends PriceDbTestCase
         $service->flushOutbox();
 
         self::assertCount(1, $sent);
-        $nextRetryAt = new \DateTimeImmutable((string) self::fetchPriceOutboxRows()[0]['next_retry_at']);
+        $nextRetryAt = new \DateTimeImmutable((string) self::fetchPriceOutboxRows()[0]['next_retry_at'], new \DateTimeZone('UTC'));
         self::assertEqualsWithDelta(time() + 3600, $nextRetryAt->getTimestamp(), 5);
         self::assertNull(
             $connection->fetchOne('SELECT next_retry_at FROM emz_monitorio_stock_outbox'),

@@ -27,6 +27,10 @@ final class PriceOutbox
      */
     public const MAX_BATCH_BYTES = 200 * 1024;
 
+    /**
+     * Zeiten stehen in UTC: Ortszeit waere beim Zurueckstellen der Uhr eine
+     * Stunde lang mehrdeutig.
+     */
     private const TIME_FORMAT = 'Y-m-d H:i:s.v';
     private const CLAIM_LEASE_SECONDS = 120;
     private const ORDER = 'COALESCE(sort_key, id), split_path, id';
@@ -85,9 +89,8 @@ final class PriceOutbox
      */
     public function claimNext(?\DateTimeImmutable $now = null): ?array
     {
-        $now ??= new \DateTimeImmutable();
-        $nowFormatted = $now->format(self::TIME_FORMAT);
-        $lease = $now->modify('+' . self::CLAIM_LEASE_SECONDS . ' seconds')->format(self::TIME_FORMAT);
+        $nowFormatted = self::after($now, 0);
+        $lease = self::after($now, self::CLAIM_LEASE_SECONDS);
 
         $head = $this->connection->fetchAssociative(
             'SELECT id, batch_id, events, event_count, attempts, next_retry_at,
@@ -167,7 +170,7 @@ final class PriceOutbox
                 return;
             }
 
-            $createdAt = new \DateTimeImmutable((string) $row['created_at']);
+            $createdAt = new \DateTimeImmutable((string) $row['created_at'], new \DateTimeZone('UTC'));
             $path = (string) $row['split_path'];
             $this->insertRow(\array_slice($events, 0, $half), (int) $row['position'], $path . '0', $dueAt, $createdAt);
             $this->insertRow(\array_slice($events, $half), (int) $row['position'], $path . '1', $dueAt, $createdAt);
@@ -374,8 +377,8 @@ final class PriceOutbox
                 'batchId' => Ulid::generate(),
                 'events' => json_encode($events, self::JSON_FLAGS),
                 'eventCount' => \count($events),
-                'nextRetryAt' => $nextRetryAt?->format(self::TIME_FORMAT),
-                'createdAt' => ($createdAt ?? new \DateTimeImmutable())->format(self::TIME_FORMAT),
+                'nextRetryAt' => $nextRetryAt !== null ? self::after($nextRetryAt, 0) : null,
+                'createdAt' => self::after($createdAt, 0),
             ]
         );
     }
@@ -390,9 +393,15 @@ final class PriceOutbox
         return (int) $row['attempts'] === 0 && $row['next_retry_at'] === null;
     }
 
+    /**
+     * $now plus $seconds im Speicherformat, in UTC.
+     */
     private static function after(?\DateTimeImmutable $now, int $seconds): string
     {
-        return ($now ?? new \DateTimeImmutable())->modify(\sprintf('%+d seconds', $seconds))->format(self::TIME_FORMAT);
+        return ($now ?? new \DateTimeImmutable())
+            ->setTimezone(new \DateTimeZone('UTC'))
+            ->modify(\sprintf('%+d seconds', $seconds))
+            ->format(self::TIME_FORMAT);
     }
 
     /**
