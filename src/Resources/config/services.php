@@ -7,6 +7,15 @@ use Emz\Monitorio\Api\MonitorioApiController;
 use Emz\Monitorio\Log\LogLineParser;
 use Emz\Monitorio\Log\LogReader;
 use Emz\Monitorio\Log\LogVolumeReader;
+use Emz\Monitorio\Price\Message\PriceChangedHandler;
+use Emz\Monitorio\Price\Message\PricePushFlushHandler;
+use Emz\Monitorio\Price\MonitorioPriceClient;
+use Emz\Monitorio\Price\PriceOutbox;
+use Emz\Monitorio\Price\PricePushConfig;
+use Emz\Monitorio\Price\PricePushService;
+use Emz\Monitorio\Price\ScheduledTask\PricePushFlushTask;
+use Emz\Monitorio\Price\ScheduledTask\PricePushFlushTaskHandler;
+use Emz\Monitorio\Price\Subscriber\PriceChangeSubscriber;
 use Emz\Monitorio\Stock\Command\StockBaselineCommand;
 use Emz\Monitorio\Stock\DedicatedTransportWatchdog;
 use Emz\Monitorio\Stock\Message\StockChangedHandler;
@@ -153,4 +162,64 @@ return static function (ContainerConfigurator $containerConfigurator): void {
             service(StockOutbox::class),
         ])
         ->tag('console.command');
+
+    // Preis-Push: eigene Outbox, gemeinsame Verbindung und gemeinsamer Transport
+    // mit dem Bestands-Push
+
+    $services->set(PricePushConfig::class)
+        ->args([
+            service(SystemConfigService::class),
+            service(StockPushConfig::class),
+        ]);
+
+    $services->set(PriceOutbox::class)
+        ->args([service(Connection::class)]);
+
+    $services->set(MonitorioPriceClient::class)
+        ->args([
+            service('http_client'),
+            service(PricePushConfig::class),
+        ]);
+
+    $services->set(PricePushService::class)
+        ->args([
+            service(PricePushConfig::class),
+            service(PriceOutbox::class),
+            service(MonitorioPriceClient::class),
+            service(Connection::class),
+            service('monolog.logger'),
+            service('notification.repository')->nullOnInvalid(),
+        ]);
+
+    $services->set(PriceChangedHandler::class)
+        ->args([
+            service(PricePushConfig::class),
+            service(PricePushService::class),
+            service('monolog.logger'),
+        ])
+        ->tag('messenger.message_handler');
+
+    $services->set(PricePushFlushHandler::class)
+        ->args([service(PricePushService::class)])
+        ->tag('messenger.message_handler');
+
+    $services->set(PriceChangeSubscriber::class)
+        ->args([
+            service('messenger.default_bus'),
+            service(PricePushConfig::class),
+            service('monolog.logger'),
+        ])
+        ->tag('kernel.event_subscriber');
+
+    $services->set(PricePushFlushTask::class)
+        ->tag('shopware.scheduled.task');
+
+    $services->set(PricePushFlushTaskHandler::class)
+        ->args([
+            service('scheduled_task.repository'),
+            service('monolog.logger'),
+            service('messenger.default_bus'),
+            service(PricePushConfig::class),
+        ])
+        ->tag('messenger.message_handler', ['handles' => PricePushFlushTask::class]);
 };
